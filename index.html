@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net blob:; worker-src blob:; connect-src https://cdn.jsdelivr.net; img-src blob: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>ComicCheck – CBZ/CBR checker for the Emby reader</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6fdf'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script type="importmap">
+{
+  "imports": {
+    "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.4/esm/browser.js"
+  },
+  "integrity": {
+    "https://cdn.jsdelivr.net/npm/fflate@0.8.4/esm/browser.js": "sha384-XOvrd+4xgnzGScOMY/2MTuT/Pf2qfXBiQiq/zUnZ4EiSCVwc9PwP0m4B6gohEWvU"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c1f24; --muted: #5d6673; --border: #dde1e6;
+    --accent: #2f6fdf; --accent-text: #ffffff; --ok: #1f8a4c; --warn: #b26a00; --err: #c62828;
+    --ok-bg: #e7f5ec; --warn-bg: #fff4e0; --err-bg: #fdeaea; --drop: #eef3fd; --code: #eceef1;
+    --shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121417; --card: #1c1f24; --text: #e7e9ec; --muted: #9aa3ae; --border: #2e333a;
+      --accent: #5b8ff0; --accent-text: #0d1117; --ok: #4cc27c; --warn: #f0a838; --err: #ff6b6b;
+      --ok-bg: #16301f; --warn-bg: #33270f; --err-bg: #3a1a1a; --drop: #18233a; --code: #262a31;
+      --shadow: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121417; --card: #1c1f24; --text: #e7e9ec; --muted: #9aa3ae; --border: #2e333a;
+    --accent: #5b8ff0; --accent-text: #0d1117; --ok: #4cc27c; --warn: #f0a838; --err: #ff6b6b;
+    --ok-bg: #16301f; --warn-bg: #33270f; --err-bg: #3a1a1a; --drop: #18233a; --code: #262a31;
+    --shadow: none; color-scheme: dark;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 16px 16px 48px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 8px 0 16px; }
+  h1 { font-size: 1.6rem; margin: 0; line-height: 1.2; }
+  h2 { font-size: 1.15rem; margin: 0 0 10px; }
+  .sub { color: var(--muted); margin: 4px 0 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 0 0 16px; box-shadow: var(--shadow); }
+  .privacy { display: flex; gap: 10px; align-items: flex-start; border-left: 4px solid var(--ok); }
+  .privacy strong { color: var(--ok); }
+  button, .btn {
+    font: inherit; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text);
+    padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px;
+  }
+  button.primary, .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, .btn:focus-visible, #drop:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #themeBtn { flex: none; }
+  #drop {
+    border: 2px dashed var(--border); border-radius: 12px; background: var(--drop); padding: 28px 16px;
+    text-align: center; cursor: pointer; transition: border-color .15s;
+  }
+  #drop.over { border-color: var(--accent); }
+  #drop p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code { background: var(--code); border-radius: 4px; padding: 1px 5px; font-size: .9em; word-break: break-all; }
+  #progressWrap { display: none; margin-top: 12px; }
+  progress { width: 100%; height: 10px; }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; border-radius: 10px; padding: 12px 14px; margin: 0 0 12px; }
+  .verdict .icon { font-size: 1.6rem; line-height: 1; }
+  .verdict .title { font-weight: 700; font-size: 1.1rem; }
+  .verdict.ok { background: var(--ok-bg); } .verdict.warn { background: var(--warn-bg); } .verdict.error { background: var(--err-bg); }
+  dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 12px; }
+  dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; word-break: break-word; }
+  ul.issues { list-style: none; padding: 0; margin: 0; }
+  ul.issues li { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+  ul.issues li:first-child { border-top: 0; }
+  .lvl-error { color: var(--err); } .lvl-warn { color: var(--warn); } .lvl-ok { color: var(--ok); }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .filters button[aria-pressed="true"] { border-color: var(--accent); background: var(--drop); }
+  .pages { display: grid; gap: 10px; }
+  .page { display: grid; grid-template-columns: 84px 1fr; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--card); }
+  .page.st-error { border-left: 4px solid var(--err); } .page.st-warn { border-left: 4px solid var(--warn); } .page.st-ok { border-left: 4px solid var(--ok); }
+  .thumb { width: 84px; height: 118px; border-radius: 6px; background: var(--code); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); font-size: .75rem; text-align: center; }
+  .thumb canvas { max-width: 100%; max-height: 100%; display: block; }
+  .page .name { font-weight: 600; word-break: break-all; }
+  .page .meta { color: var(--muted); font-size: .875rem; }
+  .page ul { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: .9rem; }
+  .page ul li { margin: 2px 0; }
+  .opts label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
+  .opts input[type="checkbox"] { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
+  ul.changes { margin: 8px 0 0; padding-left: 20px; max-height: 320px; overflow: auto; font-size: .9rem; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details ul { padding-left: 20px; }
+  footer { color: var(--muted); font-size: .85rem; text-align: center; margin-top: 24px; }
+  footer a, .card a { color: var(--accent); }
+  .hidden { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (max-width: 560px) {
+    h1 { font-size: 1.3rem; }
+    .page { grid-template-columns: 64px 1fr; }
+    .thumb { width: 64px; height: 90px; }
+    dl.facts { grid-template-columns: 1fr; gap: 0; } dl.facts dd { margin-bottom: 6px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>ComicCheck</h1>
+      <p class="sub">Check and repair a single <code>.cbz</code> or <code>.cbr</code> comic so that it opens in Emby's built-in comic reader.</p>
+    </div>
+    <button id="themeBtn" type="button" title="Switch colour theme">◐ <span id="themeLabel">Auto</span></button>
+  </header>
+
+  <section class="card privacy" aria-label="Privacy">
+    <span aria-hidden="true" style="font-size:1.4rem">🔒</span>
+    <div>
+      <strong>Your file never leaves your device.</strong>
+      Everything is checked and repaired locally in your browser. Nothing is uploaded; the page only downloads its two open-source helper libraries
+      (<a href="https://github.com/101arrowz/fflate" rel="noopener noreferrer" target="_blank">fflate</a> for ZIP and, only for RAR files,
+      <a href="https://github.com/YuJianrong/node-unrar.js" rel="noopener noreferrer" target="_blank">node-unrar-js</a>) from the jsDelivr CDN.
+    </div>
+  </section>
+
+  <section class="card">
+    <div id="drop" tabindex="0" role="button" aria-describedby="dropHint">
+      <p style="font-size:1.1rem"><strong>Drop a .cbz or .cbr file here</strong></p>
+      <p class="muted" id="dropHint">or click / tap to choose a file (max. 1 GB)</p>
+      <input id="fileInput" type="file" accept=".cbz,.cbr,.zip,.rar,application/zip,application/x-cbz,application/x-cbr,application/vnd.comicbook+zip,application/vnd.comicbook-rar" class="sr-only" tabindex="-1">
+    </div>
+    <div id="progressWrap" aria-live="polite">
+      <progress id="progress" max="1" value="0"></progress>
+      <div id="progressText" class="small muted"></div>
+    </div>
+  </section>
+
+  <section id="result" class="hidden" aria-live="polite">
+    <div class="card">
+      <h2>Result</h2>
+      <div id="verdict" class="verdict"></div>
+      <dl id="facts" class="facts"></dl>
+      <h2 style="margin-top:8px">Archive checks</h2>
+      <ul id="archiveIssues" class="issues"></ul>
+    </div>
+
+    <div id="repairCard" class="card">
+      <h2>Repair</h2>
+      <p class="small muted" style="margin-top:0">Creates a new <code>.cbz</code> for download. Your original file is not changed. Damaged images are only reported, never "repaired".</p>
+      <div class="opts">
+        <label><input type="checkbox" id="optRename" checked disabled> <span>Use lower-case extensions that match the real image format (e.g. <code>003.PNG</code> → <code>003.png</code>, JPEG named <code>.png</code> → <code>.jpg</code>)</span></label>
+        <label><input type="checkbox" id="optJunk" checked> <span>Remove unnecessary files (<code>Thumbs.db</code>, <code>desktop.ini</code>, <code>.DS_Store</code>, <code>__MACOSX/</code>, <code>._*</code>)</span></label>
+        <label><input type="checkbox" id="optReencode" checked> <span>Re-save JPEGs whose size header Emby's reader can't read (they crash the reader) as standard JPEGs</span></label>
+        <label><input type="checkbox" id="optConvert" checked> <span>Convert formats with poor support (TIFF, HEIC, JPEG XL, BMP) to PNG or JPG – only possible if your browser can display them</span></label>
+        <label><input type="checkbox" id="optRemoveBroken"> <span>Remove pages that are not readable images at all (otherwise they stay in the file and are reported)</span></label>
+      </div>
+      <div class="actions">
+        <button id="repairBtn" class="primary" type="button">🛠 Repair</button>
+        <a id="downloadLink" class="btn primary hidden" href="#" download>⬇ Download repaired .cbz</a>
+        <button id="recheckBtn" class="hidden" type="button">🔁 Check the repaired file</button>
+      </div>
+      <div id="repairResult" class="hidden" style="margin-top:12px">
+        <div id="repairSummary"></div>
+        <ul id="changes" class="changes"></ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pages and files</h2>
+      <p class="small muted" style="margin-top:0">Pages are listed in the order Emby's reader shows them. Files the reader ignores are listed at the end.</p>
+      <div class="filters" role="group" aria-label="Filter">
+        <button type="button" data-filter="all" aria-pressed="true">All <span data-count="all"></span></button>
+        <button type="button" data-filter="error" aria-pressed="false">❌ Errors <span data-count="error"></span></button>
+        <button type="button" data-filter="warn" aria-pressed="false">⚠️ Warnings <span data-count="warn"></span></button>
+        <button type="button" data-filter="ok" aria-pressed="false">✅ OK <span data-count="ok"></span></button>
+      </div>
+      <div id="pages" class="pages"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Why do some comics not open in Emby?</summary>
+      <p>Emby's web comic reader (tested with Emby 4.10 and 4.11) behaves like this:</p>
+      <ul>
+        <li>It only uses files whose name ends <em>exactly</em> with <code>.jpg .jpeg .png .gif .bmp .webp .svg .jxl .avif</code>. Pages with an upper-case extension like <code>001.JPG</code> are skipped and don't show up in Emby. If all pages have upper-case extensions, you get <em>"No supported image files in archive"</em>.</li>        <li>When a book is opened, the reader reads the width and height of every <code>.jpg/.jpeg/.png/.gif/.webp</code> page from the file header, assuming the format matches the extension. If that fails – e.g. a JPEG named <code>.png</code>, a file that isn't an image, or a JPEG with an unusual header – the whole book fails with <em>"Cannot read properties of null (reading 'width')"</em>.</li>
+        <li><code>__MACOSX/._001.jpg</code> files (macOS metadata) end with <code>.jpg</code> but are no images, so they crash the reader too.</li>      </ul>
+    </details>
+  </section>
+
+  <footer>
+    ComicCheck · by SoliFlix · MIT licence
+  </footer>
+</main>
+
+<script type="module">
+import { unzip, zipSync, strFromU8 } from 'fflate';
+
+const MAX_FILE = 1024 * 1024 * 1024;
+const MAX_ENTRY = 512 * 1024 * 1024;
+const MAX_TOTAL = 3 * 1024 * 1024 * 1024;
+const MAX_ENTRIES = 20000;
+const MAX_PIXELS = 200e6;
+const UNRAR_JS = 'https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/esm/index.esm.js/+esm';
+const UNRAR_WASM = 'https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/esm/js/unrar.wasm';
+const UNRAR_WASM_SHA256 = 'c7d79f869196e3c79c053ba74a8f629116de8293a94f60cc851bbcd7977d0c2b';
+
+const EMBY_EXTS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.jxl', '.avif'];
+const FORMATS = {
+  jpeg: { label: 'JPEG', ext: 'jpg', mime: 'image/jpeg' },
+  png:  { label: 'PNG',  ext: 'png', mime: 'image/png' },
+  gif:  { label: 'GIF',  ext: 'gif', mime: 'image/gif' },
+  webp: { label: 'WebP', ext: 'webp', mime: 'image/webp' },
+  bmp:  { label: 'BMP',  ext: 'bmp', mime: 'image/bmp' },
+  avif: { label: 'AVIF', ext: 'avif', mime: 'image/avif' },
+  jxl:  { label: 'JPEG XL', ext: 'jxl', mime: 'image/jxl' },
+  svg:  { label: 'SVG',  ext: 'svg', mime: 'image/svg+xml' },
+  tiff: { label: 'TIFF', ext: 'tif', mime: 'image/tiff' },
+  heic: { label: 'HEIC/HEIF', ext: 'heic', mime: 'image/heic' },
+};
+const EXT_TO_FORMAT = {
+  jpg: 'jpeg', jpeg: 'jpeg', jpe: 'jpeg', jfif: 'jpeg', png: 'png', gif: 'gif', webp: 'webp', bmp: 'bmp',
+  avif: 'avif', jxl: 'jxl', svg: 'svg', tif: 'tiff', tiff: 'tiff', heic: 'heic', heif: 'heic',
+};
+const CONVERTIBLE = new Set(['tiff', 'heic', 'jxl', 'bmp']);
+const LOSSLESS = new Set(['tiff', 'bmp', 'png', 'gif']);
+const CRASH_MSG = "Cannot read properties of null (reading 'width')";
+
+const state = { analysis: null, objectUrls: [], repaired: null, busy: false, filter: 'all' };
+
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) e.append(typeof c === 'string' ? document.createTextNode(c) : c);
+  return e;
+}
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB']; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(n < 10 ? 1 : 0) + ' ' + u[i];
+}
+const ascii = (b, s, e) => (b.length < e ? '' : String.fromCharCode(...b.subarray(s, e)));
+const startsWith = (b, arr) => b.length >= arr.length && arr.every((v, i) => b[i] === v);
+const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+function extOf(name) {
+  const b = baseName(name); const i = b.lastIndexOf('.');
+  return i > 0 ? b.slice(i + 1) : '';
+}
+const embySort = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+const icon = (lvl) => (lvl === 'error' ? '❌' : lvl === 'warn' ? '⚠️' : '✅');
+const worst = (issues) => issues.some(i => i.level === 'error') ? 'error' : issues.some(i => i.level === 'warn') ? 'warn' : 'ok';
+const nextFrame = () => new Promise(r => setTimeout(r, 0));
+
+function setProgress(value, text) {
+  $('progressWrap').style.display = text == null ? 'none' : 'block';
+  $('progress').value = value;
+  $('progressText').textContent = text || '';
+}
+function revokeAll() {
+  for (const u of state.objectUrls) URL.revokeObjectURL(u);
+  state.objectUrls = [];
+}
+
+function sniffContainer(b) {
+  if (startsWith(b, [0x50, 0x4B, 0x03, 0x04])) return 'zip';
+  if (startsWith(b, [0x50, 0x4B, 0x05, 0x06])) return 'zip-empty';
+  if (startsWith(b, [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00])) return 'rar5';
+  if (startsWith(b, [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00])) return 'rar4';
+  if (startsWith(b, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C])) return '7z';
+  if (ascii(b, 0, 5) === '%PDF-') return 'pdf';
+  if (ascii(b, 257, 262) === 'ustar') return 'tar';
+  return null;
+}
+
+function sniffImage(b) {
+  if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'jpeg';
+  if (startsWith(b, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return 'png';
+  const g = ascii(b, 0, 6);
+  if (g === 'GIF87a' || g === 'GIF89a') return 'gif';
+  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP') return 'webp';
+  if (ascii(b, 0, 2) === 'BM' && b.length > 18) {
+    const dib = b[14] | (b[15] << 8) | (b[16] << 16) | (b[17] << 24);
+    if ([12, 40, 52, 56, 64, 108, 124].includes(dib)) return 'bmp';
+  }
+  if (ascii(b, 4, 8) === 'ftyp') {
+    const size = Math.min(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0, b.length, 256);
+    const brands = [ascii(b, 8, 12)];
+    for (let o = 16; o + 4 <= size; o += 4) brands.push(ascii(b, o, o + 4));
+    if (brands.some(x => x === 'avif' || x === 'avis')) return 'avif';
+    if (brands.some(x => ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'].includes(x))) return 'heic';
+  }
+  if (b.length >= 2 && b[0] === 0xFF && b[1] === 0x0A) return 'jxl';
+  if (startsWith(b, [0, 0, 0, 0x0C, 0x4A, 0x58, 0x4C, 0x20, 0x0D, 0x0A, 0x87, 0x0A])) return 'jxl';
+  if (startsWith(b, [0x49, 0x49, 0x2A, 0x00]) || startsWith(b, [0x4D, 0x4D, 0x00, 0x2A])) return 'tiff';
+  const head = new TextDecoder('utf-8', { fatal: false }).decode(b.subarray(0, 2048)).replace(/^﻿/, '');
+  if (/^\s*</.test(head) && /<svg[\s>]/i.test(head)) return 'svg';
+  return null;
+}
+
+// Port of pageDimensions in Emby's comic-book.js: null means Emby's reader crashes.
+const EMBY_DIMS = {
+  jpg: embyJpg, jpeg: embyJpg,
+  png(b) {
+    if (b.length < 24) return null;
+    const v = new DataView(b.buffer, b.byteOffset, 24);
+    return v.getUint32(0) !== 0x89504E47 ? null : { width: v.getUint32(16), height: v.getUint32(20) };
+  },
+  gif(b) {
+    if (b.length < 10) return null;
+    const v = new DataView(b.buffer, b.byteOffset, 10);
+    return /^GIF8[79]a$/.test(ascii(b, 0, 6)) ? { width: v.getUint16(6, true), height: v.getUint16(8, true) } : null;
+  },
+  webp(b) {
+    if (b.length < 30) return null;
+    const v = new DataView(b.buffer, b.byteOffset, 30);
+    if (ascii(b, 0, 4) !== 'RIFF' || ascii(b, 8, 12) !== 'WEBP') return null;
+    const c = ascii(b, 12, 16);
+    if (c === 'VP8 ') return { width: v.getUint16(26, true) & 0x3FFF, height: v.getUint16(28, true) & 0x3FFF };
+    if (c === 'VP8L') {
+      const b0 = v.getUint8(21), b1 = v.getUint8(22), b2 = v.getUint8(23), b3 = v.getUint8(24);
+      return { width: 1 + (((b1 & 0x3F) << 8) | b0), height: 1 + (((b3 & 0xF) << 10) | (b2 << 2) | ((b1 & 0xC0) >> 6)) };
+    }
+    if (c === 'VP8X') {
+      const u24 = (o) => v.getUint8(o) | (v.getUint8(o + 1) << 8) | (v.getUint8(o + 2) << 16);
+      return { width: 1 + u24(24), height: 1 + u24(27) };
+    }
+    return null;
+  },
+};
+function embyJpg(b) {
+  if (b.length < 2 || ((b[0] << 8) | b[1]) !== 0xFFD8) return null;
+  let off = 2;
+  while (off < b.length) {
+    const n = Math.min(9, b.length - off);
+    if (n < 4) return null;
+    const marker = (b[off] << 8) | b[off + 1];
+    const len = (b[off + 2] << 8) | b[off + 3];
+    if (marker === 0xFFC0 || marker === 0xFFC2) {
+      if (n < 9) return null;
+      return { height: (b[off + 5] << 8) | b[off + 6], width: (b[off + 7] << 8) | b[off + 8] };
+    }
+    if (marker === 0xFFDA) return null;
+    off += 2 + len;
+  }
+  return null;
+}
+function embyExtKey(name) {
+  return name.slice(name.lastIndexOf('.') + 1);
+}
+
+function zipEncryptedNames(b) {
+  const out = new Set();
+  let e = b.length - 22;
+  const minE = Math.max(0, b.length - 65558);
+  const u32 = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  const u16 = (o) => b[o] | (b[o + 1] << 8);
+  for (; e >= minE; e--) if (u32(e) === 0x06054B50) break;
+  if (e < minE) return out;
+  const count = u16(e + 10); let o = u32(e + 16);
+  if (o === 0xFFFFFFFF) return out;
+  for (let i = 0; i < count && o + 46 <= b.length && u32(o) === 0x02014B50; i++) {
+    const flags = u16(o + 8), nl = u16(o + 28), xl = u16(o + 30), cl = u16(o + 32);
+    if (flags & 1) out.add(strFromU8(b.subarray(o + 46, o + 46 + nl), !(flags & 0x800)));
+    o += 46 + nl + xl + cl;
+  }
+  return out;
+}
+
+function readZip(bytes) {
+  return new Promise((resolve, reject) => {
+    const order = []; const skipped = []; let total = 0;
+    unzip(bytes, {
+      filter(f) {
+        if (order.length >= MAX_ENTRIES) { skipped.push({ name: f.name, reason: 'too many files' }); return false; }
+        if (f.name.endsWith('/')) { order.push({ name: f.name, dir: true }); return false; }
+        if (f.originalSize > MAX_ENTRY) { skipped.push({ name: f.name, reason: 'larger than ' + fmtBytes(MAX_ENTRY) }); return false; }
+        if (total + f.originalSize > MAX_TOTAL) { skipped.push({ name: f.name, reason: 'archive too large in total' }); return false; }
+        if (f.compression !== 0 && f.compression !== 8) { skipped.push({ name: f.name, reason: 'unsupported compression method ' + f.compression }); return false; }
+        total += f.originalSize;
+        order.push({ name: f.name, dir: false });
+        return true;
+      },
+    }, (err, data) => {
+      if (err) return reject(err);
+      const entries = [];
+      for (const o of order) {
+        if (o.dir) entries.push({ name: o.name, dir: true, data: null });
+        else if (data[o.name]) entries.push({ name: o.name, dir: false, data: data[o.name] });
+      }
+      resolve({ entries, skipped });
+    });
+  });
+}
+
+let unrarModule = null;
+let unrarWasm = null;
+async function loadUnrar() {
+  if (!unrarModule) {
+    unrarModule = await import(UNRAR_JS);
+    const res = await fetch(UNRAR_WASM, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!res.ok) throw new Error('could not load the RAR library (' + res.status + ')');
+    const buf = await res.arrayBuffer();
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(x => x.toString(16).padStart(2, '0')).join('');
+    if (hash !== UNRAR_WASM_SHA256) { unrarModule = null; throw new Error('the RAR library failed its integrity check'); }
+    unrarWasm = buf;
+  }
+  return unrarModule;
+}
+
+async function readRar(bytes) {
+  const mod = await loadUnrar();
+  const extractor = await mod.createExtractorFromData({ wasmBinary: unrarWasm, data: bytes.slice().buffer });
+  const list = extractor.getFileList();
+  const headers = [...list.fileHeaders];
+  if (list.arcHeader && list.arcHeader.flags && list.arcHeader.flags.headerEncrypted) throw new Error('the archive is password protected');
+  const skipped = []; const wanted = []; let total = 0;
+  for (const h of headers) {
+    if (h.flags.directory) continue;
+    if (h.flags.encrypted) { skipped.push({ name: h.name, reason: 'password protected' }); continue; }
+    if (wanted.length >= MAX_ENTRIES) { skipped.push({ name: h.name, reason: 'too many files' }); continue; }
+    if (h.unpSize > MAX_ENTRY) { skipped.push({ name: h.name, reason: 'larger than ' + fmtBytes(MAX_ENTRY) }); continue; }
+    if (total + h.unpSize > MAX_TOTAL) { skipped.push({ name: h.name, reason: 'archive too large in total' }); continue; }
+    total += h.unpSize; wanted.push(h.name);
+  }
+  const wantedSet = new Set(wanted);
+  const extracted = extractor.extract({ files: (h) => wantedSet.has(h.name) });
+  const entries = [];
+  for (const h of headers) if (h.flags.directory) entries.push({ name: h.name.replace(/\\/g, '/') + '/', dir: true, data: null });
+  for (const f of extracted.files) {
+    if (f.fileHeader.flags.directory) continue;
+    entries.push({ name: f.fileHeader.name.replace(/\\/g, '/'), dir: false, data: f.extraction || new Uint8Array(0) });
+  }
+  return { entries, skipped };
+}
+
+async function decodeImage(data, fmt) {
+  if (fmt === 'svg') {
+    const url = URL.createObjectURL(new Blob([data], { type: 'image/svg+xml' }));
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth || 300, h = img.naturalHeight || 150;
+      const bmp = await createImageBitmap(img, { resizeWidth: w, resizeHeight: h });
+      return bmp;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const type = fmt && FORMATS[fmt] ? FORMATS[fmt].mime : '';
+  return createImageBitmap(new Blob([data], { type }));
+}
+
+function makeThumb(bmp) {
+  const max = 168;
+  const s = Math.min(max / bmp.width, max / bmp.height, 1);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * s)); c.height = Math.max(1, Math.round(bmp.height * s));
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  return c;
+}
+
+function headerDims(data, fmt) {
+  if (fmt === 'jpeg') return embyJpgAny(data);
+  const f = EMBY_DIMS[fmt];
+  return f ? f(data) : null;
+}
+function embyJpgAny(b) {
+  let off = 2;
+  while (off + 9 <= b.length) {
+    if (b[off] !== 0xFF) return null;
+    const m = b[off + 1];
+    if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7) || m === 0xFF) { off += m === 0xFF ? 1 : 2; continue; }
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC)
+      return { height: (b[off + 5] << 8) | b[off + 6], width: (b[off + 7] << 8) | b[off + 8] };
+    if (m === 0xDA) return null;
+    off += 2 + ((b[off + 2] << 8) | b[off + 3]);
+  }
+  return null;
+}
+
+const JUNK_NAMES = new Set(['thumbs.db', 'desktop.ini', '.ds_store', 'ehthumbs.db', 'ehthumbs_vista.db']);
+function junkReason(name) {
+  const parts = name.split('/');
+  const b = parts[parts.length - 1].toLowerCase();
+  if (parts.some(p => p === '__MACOSX')) return 'macOS metadata folder (__MACOSX)';
+  if (b.startsWith('._')) return 'macOS resource fork file (._*)';
+  if (JUNK_NAMES.has(b)) return 'system file (' + parts[parts.length - 1] + ')';
+  return null;
+}
+
+async function analyzeEntry(entry) {
+  const name = entry.name;
+  const data = entry.data;
+  const ext = extOf(name);
+  const extLower = ext.toLowerCase();
+  const extFormat = EXT_TO_FORMAT[extLower] || null;
+  const realFormat = sniffImage(data);
+  const embyListed = EMBY_EXTS.some(e => name.endsWith(e));
+  const lowerListed = EMBY_EXTS.some(e => name.toLowerCase().endsWith(e));
+  const junk = junkReason(name);
+  const a = { name, size: data.length, ext, extLower, extFormat, realFormat, embyListed, lowerListed, junk,
+              kind: 'other', issues: [], dims: null, decodable: false, thumb: null, embyDims: undefined, embyCrash: false };
+
+  const nested = sniffContainer(data);
+  if (junk) {
+    a.kind = 'junk';
+    if (embyListed) {
+      a.kind = 'page';
+      const crash = EMBY_DIMS[embyExtKey(name)] && !EMBY_DIMS[embyExtKey(name)](data);
+      a.embyCrash = !!crash;
+      a.issues.push({ level: 'error', text: `Unnecessary file (${junk}). Its name ends with ".${ext}", so Emby's reader treats it as a page` +
+        (crash ? ` – and crashes with "${CRASH_MSG}".` : ' and shows a broken page.') });
+    } else {
+      a.issues.push({ level: 'warn', text: `Unnecessary file (${junk}). Emby ignores it, but it can be removed.` });
+    }
+    return a;
+  }
+  if (!extFormat && !realFormat && !embyListed && !lowerListed) {
+    a.kind = 'other';
+    if (nested) a.issues.push({ level: 'warn', text: `This is an archive inside the archive (${nested.toUpperCase()}). Emby's reader doesn't look inside it, so its pages are missing.` });
+    else if (data.length === 0) a.issues.push({ level: 'warn', text: 'Empty file.' });
+    return a;
+  }
+
+  a.kind = embyListed ? 'page' : 'ignored';
+  const I = (level, text) => a.issues.push({ level, text });
+  if (data.length === 0) I('error', 'The file is empty (0 bytes).');
+
+  if (!embyListed && lowerListed)
+    I('warn', `Upper-case extension ".${ext}": Emby's reader skips this page because it only accepts lower-case extensions.`);
+  else if (!embyListed && realFormat)
+    I('warn', ext ? `Extension ".${ext}" is not recognised by Emby's reader, so this page is skipped.` : 'No file extension: Emby\'s reader skips this page.');
+
+  const embyKey = embyListed ? embyExtKey(name) : null;
+  if (embyListed && EMBY_DIMS[embyKey]) {
+    a.embyDims = EMBY_DIMS[embyKey](data);
+    a.embyCrash = !a.embyDims;
+  }
+  if (!realFormat) {
+    I('error', 'Not a recognisable image (damaged, or a different kind of file).' +
+      (a.embyCrash ? ` Emby's reader crashes when opening the book: "${CRASH_MSG}".` : embyListed ? ' Emby shows a broken page.' : ''));
+  } else if (extFormat && realFormat !== extFormat) {
+    const real = FORMATS[realFormat].label, named = FORMATS[extFormat].label;
+    if (a.embyCrash) I('error', `This is really a ${real} image, but its name says ${named} (".${ext}"). Emby's reader reads the page size based on the extension, fails and crashes when opening the book: "${CRASH_MSG}".`);
+    else I('warn', `This is really a ${real} image, but its name says ${named} (".${ext}"). Wrong extensions can cause problems in readers.`);
+  } else if (a.embyCrash) {
+    I('error', `Emby's reader can't read the page size from this ${FORMATS[realFormat].label} header (e.g. an uncommon JPEG encoding) and crashes when opening the book: "${CRASH_MSG}".`);
+  }
+
+  if (realFormat) a.dims = headerDims(data, realFormat);
+
+  if (data.length > 0 && !(a.dims && a.dims.width * a.dims.height > MAX_PIXELS)) {
+    let bmp = null;
+    try {
+      bmp = await decodeImage(data, realFormat);
+      a.decodable = true;
+      a.dims = { width: bmp.width, height: bmp.height };
+      a.thumb = makeThumb(bmp);
+    } catch (e) {
+      a.decodeError = String(e && e.message || e);
+    } finally { if (bmp && bmp.close) bmp.close(); }
+  } else if (a.dims) {
+    I('warn', `Very large image (${a.dims.width} × ${a.dims.height}); not decoded to protect your browser's memory.`);
+  }
+
+  if (realFormat && !a.decodable && data.length > 0 && !(a.dims && a.dims.width * a.dims.height > MAX_PIXELS)) {
+    if (['jxl', 'tiff', 'heic', 'avif'].includes(realFormat))
+      I('warn', `Your browser can't display ${FORMATS[realFormat].label} images, so Emby's web reader can't show this page in this browser either. Converting needs a browser that can display it (e.g. Safari).`);
+    else
+      I('error', `The image is damaged: your browser can't decode it, so Emby's reader can't show this page.`);
+  } else if (a.decodable && realFormat === 'jxl') {
+    I('warn', 'JPEG XL is only displayed by a few browsers (e.g. Safari). In Chrome, Edge or Firefox this page stays blank.');
+  } else if (a.decodable && (realFormat === 'tiff' || realFormat === 'heic')) {
+    I('warn', `${FORMATS[realFormat].label} is not supported by Emby's reader. Repair can convert it.`);
+  }
+  return a;
+}
+
+async function analyzeFile(file) {
+  const result = { file, container: null, archiveIssues: [], items: [], pages: [], ignored: [], others: [], verdict: null, entries: [] };
+  const AI = (level, text) => result.archiveIssues.push({ level, text });
+  const fileExt = extOf(file.name).toLowerCase();
+
+  if (file.size > MAX_FILE) { AI('error', `The file is larger than ${fmtBytes(MAX_FILE)}; this tool can't check it in the browser.`); return finish(result); }
+  if (file.size === 0) { AI('error', 'The file is empty.'); return finish(result); }
+
+  setProgress(0, 'Reading file…');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const container = sniffContainer(bytes);
+  result.container = container;
+
+  if (!container) {
+    if (bytes.subarray(0, 1024).some((x, i) => x === 0x50 && bytes[i + 1] === 0x4B && bytes[i + 2] === 3 && bytes[i + 3] === 4))
+      AI('error', "The ZIP data doesn't start at the beginning of the file (extra data in front). Emby's reader checks the first bytes and won't recognise it as a comic.");
+    else
+      AI('error', 'This is neither a ZIP nor a RAR archive (unknown or damaged file). Emby\'s reader can\'t open it.');
+    return finish(result);
+  }
+  if (container === 'pdf') { AI('error', 'This is a PDF document, not a comic archive.'); return finish(result); }
+  if (container === '7z' || container === 'tar') { AI('error', `This is a ${container.toUpperCase()} archive. Emby's reader can open it, but this tool only checks ZIP (CBZ) and RAR (CBR).`); return finish(result); }
+  if (container === 'zip-empty') { AI('error', 'The ZIP archive is empty.'); return finish(result); }
+  const isRar = container.startsWith('rar');
+  if (isRar && fileExt !== 'cbr' && fileExt !== 'rar')
+    AI('warn', `This is a RAR archive (${container === 'rar5' ? 'RAR 5' : 'RAR 4'}) with a ".${fileExt}" extension. Emby's web reader detects RAR by its content and can still open it, but other apps may not. Repair saves it as a real CBZ (ZIP).`);
+  else if (isRar)
+    AI('ok', `RAR archive (${container === 'rar5' ? 'RAR 5' : 'RAR 4'}). Repair saves it as a CBZ (ZIP), which is supported everywhere.`);
+  else if (fileExt === 'cbr' || fileExt === 'rar')
+    { AI('error', `This is a ZIP archive with a ".${fileExt}" extension. Emby's web reader only treats ZIP files as comics when they are .cbz – otherwise it tries to open them as e-books, which fails. Repair saves it as .cbz.`); result.wrongZipExt = true; }
+  else
+    AI('ok', 'ZIP archive (CBZ), as expected.');
+
+  setProgress(0, isRar ? 'Loading RAR support and unpacking…' : 'Unpacking…');
+  let read;
+  try {
+    if (isRar) read = await readRar(bytes);
+    else {
+      const enc = zipEncryptedNames(bytes);
+      if (enc.size) AI('error', `${enc.size} file(s) are password protected. Emby's reader can't open them.`);
+      read = await readZip(bytes);
+      read.entries = read.entries.filter(e => { if (enc.has(e.name)) { read.skipped.push({ name: e.name, reason: 'password protected' }); return false; } return true; });
+    }
+  } catch (e) {
+    AI('error', 'The archive is damaged or can\'t be read: ' + String(e && e.message || e));
+    return finish(result);
+  }
+  for (const s of read.skipped) AI('warn', `Skipped "${s.name}": ${s.reason}.`);
+  result.entries = read.entries;
+
+  const files = read.entries.filter(e => !e.dir);
+  let done = 0;
+  const items = new Array(files.length);
+  const queue = files.map((f, i) => [f, i]);
+  const worker = async () => {
+    while (queue.length) {
+      const [f, i] = queue.shift();
+      items[i] = await analyzeEntry(f);
+      done++;
+      if (done % 4 === 0 || done === files.length) { setProgress(done / Math.max(1, files.length), `Checking files… ${done} / ${files.length}`); await nextFrame(); }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  result.items = items;
+  return finish(result);
+}
+
+function finish(r) {
+  const AI = (level, text) => r.archiveIssues.push({ level, text });
+  r.pages = r.items.filter(i => i.kind === 'page').sort((a, b) => embySort(a.name, b.name));
+  r.ignored = r.items.filter(i => i.kind === 'ignored');
+  r.others = r.items.filter(i => i.kind === 'other' || i.kind === 'junk');
+  const junk = r.items.filter(i => i.junk);
+  const crashes = r.pages.filter(p => p.embyCrash);
+
+  if (r.items.length || r.container) {
+    if (junk.length) AI('warn', `${junk.length} unnecessary file(s) found (e.g. ${junk[0].name}).`);
+    if (r.container && r.items.length) {
+      if (!r.pages.length) AI('error', 'Emby\'s reader finds no page it accepts and shows "No supported image files in archive".' +
+        (r.ignored.length ? ` ${r.ignored.length} image(s) are skipped because of their extension.` : ''));
+      else AI('ok', `${r.pages.length} page(s) recognised by Emby's reader.` + (r.ignored.length ? ` ${r.ignored.length} image(s) skipped because of their extension.` : ''));
+      if (crashes.length) AI('error', `${crashes.length} page(s) make Emby's reader crash when the book is opened ("${CRASH_MSG}").`);
+    }
+  }
+
+  const fatal = !r.pages.length || crashes.length > 0 || r.wrongZipExt || r.archiveIssues.some(i => i.level === 'error' && !r.items.length);
+  const all = [...r.archiveIssues, ...r.items.flatMap(i => i.issues)];
+  const errors = all.filter(i => i.level === 'error').length;
+  const warns = all.filter(i => i.level === 'warn').length;
+  if (fatal) r.verdict = { level: 'error', title: "Emby's reader will not open this file", text: 'See the problems below. Most of them can be fixed with "Repair".' };
+  else if (errors || warns) r.verdict = { level: errors ? 'error' : 'warn', title: 'The file opens in Emby, but has problems',
+    text: `${errors} error(s) and ${warns} warning(s) – e.g. missing or broken pages.` };
+  else r.verdict = { level: 'ok', title: 'All good', text: "No problems found. Emby's reader should open this file." };
+  r.canRepair = r.items.length > 0;
+  setProgress(0, null);
+  return r;
+}
+
+function render(r) {
+  $('result').classList.remove('hidden');
+  const v = $('verdict');
+  v.className = 'verdict ' + r.verdict.level;
+  v.replaceChildren(el('span', { class: 'icon', 'aria-hidden': 'true', text: icon(r.verdict.level) }),
+    el('div', {}, el('div', { class: 'title', text: r.verdict.title }), el('div', { text: r.verdict.text })));
+
+  const facts = [
+    ['File', r.file.name],
+    ['Size', fmtBytes(r.file.size)],
+    ['Archive type', r.container ? ({ zip: 'ZIP', rar4: 'RAR 4', rar5: 'RAR 5' }[r.container] || r.container.toUpperCase()) : 'unknown'],
+  ];
+  if (r.items.length) {
+    facts.push(['Pages in Emby', String(r.pages.length)]);
+    facts.push(['Files in archive', String(r.items.length)]);
+  }
+  $('facts').replaceChildren(...facts.flatMap(([k, val]) => [el('dt', { text: k }), el('dd', { text: val })]));
+
+  $('archiveIssues').replaceChildren(...r.archiveIssues.map(i =>
+    el('li', {}, el('span', { 'aria-hidden': 'true', text: icon(i.level) }), el('span', { class: 'sr-only', text: i.level + ': ' }), el('span', { text: i.text }))));
+
+  $('repairCard').classList.toggle('hidden', !r.canRepair);
+  resetRepairUi();
+
+  const pagesEl = $('pages');
+  const list = [
+    ...r.pages.map((p, i) => ({ item: p, label: `Page ${i + 1}` })),
+    ...r.ignored.map(p => ({ item: p, label: 'Skipped by Emby' })),
+    ...r.others.map(p => ({ item: p, label: p.kind === 'junk' ? 'Unnecessary file' : 'Other file' })),
+  ];
+  const counts = { all: list.length, error: 0, warn: 0, ok: 0 };
+  pagesEl.replaceChildren(...list.map(({ item, label }) => {
+    const st = worst(item.issues);
+    counts[st]++;
+    const thumb = el('div', { class: 'thumb' });
+    if (item.thumb) thumb.append(item.thumb); else thumb.textContent = item.kind === 'other' || item.kind === 'junk' ? 'file' : 'no preview';
+    const meta = [label];
+    if (item.realFormat) meta.push(FORMATS[item.realFormat].label);
+    if (item.dims) meta.push(`${item.dims.width} × ${item.dims.height}`);
+    meta.push(fmtBytes(item.size));
+    const ul = el('ul');
+    if (!item.issues.length) ul.append(el('li', { class: 'lvl-ok', text: '✅ OK' }));
+    for (const is of item.issues) ul.append(el('li', { class: 'lvl-' + is.level }, `${icon(is.level)} `, el('span', { text: is.text })));
+    const card = el('div', { class: 'page st-' + st, 'data-status': st },
+      thumb, el('div', {}, el('div', { class: 'name', text: item.name }), el('div', { class: 'meta', text: meta.join(' · ') }), ul));
+    return card;
+  }));
+  for (const [k, n] of Object.entries(counts)) document.querySelector(`[data-count="${k}"]`).textContent = `(${n})`;
+  applyFilter();
+}
+
+function applyFilter() {
+  for (const b of document.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === state.filter));
+  for (const c of $('pages').children) c.classList.toggle('hidden', state.filter !== 'all' && c.dataset.status !== state.filter);
+}
+
+function resetRepairUi() {
+  $('downloadLink').classList.add('hidden');
+  $('recheckBtn').classList.add('hidden');
+  $('repairResult').classList.add('hidden');
+  $('repairBtn').disabled = false;
+  state.repaired = null;
+}
+
+async function canvasEncode(data, fmt, target, quality = 0.92) {
+  const bmp = await decodeImage(data, fmt);
+  try {
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d');
+    if (target === 'jpeg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height); }
+    ctx.drawImage(bmp, 0, 0);
+    const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('encoding failed')), FORMATS[target].mime, quality));
+    c.width = c.height = 0;
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally { if (bmp.close) bmp.close(); }
+}
+
+function replaceExt(name, newExt) {
+  const ext = extOf(name);
+  if (ext && EXT_TO_FORMAT[ext.toLowerCase()]) return name.slice(0, name.length - ext.length) + newExt;
+  return name + '.' + newExt;
+}
+
+async function repair(r, opts) {
+  const changes = [];
+  const keep = [];
+  const total = r.items.length; let n = 0;
+
+  for (const it of r.items) {
+    n++;
+    if (n % 4 === 0) { setProgress(n / total, `Repairing… ${n} / ${total}`); await nextFrame(); }
+    const entry = r.entries.find(e => e.name === it.name);
+    let data = entry.data;
+    if (it.junk) {
+      if (opts.junk) { changes.push({ level: 'ok', text: `Removed unnecessary file "${it.name}"` }); continue; }
+      keep.push({ name: it.name, data, page: false, origName: it.name }); continue;
+    }
+    if (it.kind === 'other') { keep.push({ name: it.name, data, page: false, origName: it.name }); continue; }
+
+    if (!it.realFormat) {
+      if (opts.removeBroken) { changes.push({ level: 'warn', text: `Removed unreadable file "${it.name}"` }); continue; }
+      const nn = it.extFormat ? replaceExt(it.name, it.extLower === 'jpeg' ? 'jpeg' : FORMATS[it.extFormat].ext) : it.name;
+      keep.push({ name: nn, data, page: true, origName: it.name, broken: true });
+      changes.push({ level: 'error', text: `Kept unreadable file "${it.name}" – it is not an image and will still cause problems in Emby` });
+      continue;
+    }
+    let fmt = it.realFormat;
+    if (opts.convert && CONVERTIBLE.has(fmt)) {
+      if (it.decodable) {
+        const target = LOSSLESS.has(fmt) ? 'png' : 'jpeg';
+        try {
+          data = await canvasEncode(data, fmt, target);
+          changes.push({ level: 'ok', text: `Converted "${it.name}" from ${FORMATS[fmt].label} to ${FORMATS[target].label}` });
+          fmt = target;
+        } catch (e) { changes.push({ level: 'error', text: `Could not convert "${it.name}": ${e.message}` }); }
+      } else changes.push({ level: 'warn', text: `Could not convert "${it.name}" (${FORMATS[fmt].label}): your browser can't display this format` });
+    }
+    if (fmt === 'jpeg' && opts.reencode && !embyJpg(data)) {
+      if (it.decodable) {
+        try {
+          data = await canvasEncode(data, 'jpeg', 'jpeg', 0.95);
+          changes.push({ level: 'ok', text: `Re-saved "${it.name}" as a standard JPEG so Emby's reader can read its size` });
+        } catch (e) { changes.push({ level: 'error', text: `Could not re-save "${it.name}": ${e.message}` }); }
+      } else changes.push({ level: 'error', text: `"${it.name}" is damaged and can't be re-saved; Emby's reader will still crash on it` });
+    }
+    let newName = replaceExt(it.name, FORMATS[fmt].ext);
+    if (fmt === 'jpeg' && it.extLower === 'jpeg') newName = replaceExt(it.name, 'jpeg');
+    if (!it.decodable && !['jxl', 'tiff', 'heic', 'avif'].includes(fmt))
+      changes.push({ level: 'error', text: `"${it.name}" is damaged – reported only, not repaired` });
+    keep.push({ name: newName, data, page: true, origName: it.name });
+  }
+
+  const used = new Set();
+  for (const k of keep) {
+    let nm = k.name; let i = 2;
+    while (used.has(nm.toLowerCase())) {
+      const e = extOf(k.name);
+      nm = e ? `${k.name.slice(0, -(e.length + 1))}-${i}.${e}` : `${k.name}-${i}`; i++;
+    }
+    used.add(nm.toLowerCase()); k.name = nm;
+  }
+
+  const pages = keep.filter(k => k.page);
+  const intended = [...pages].sort((a, b) => embySort(a.origName, b.origName));
+  const after = [...pages].sort((a, b) => embySort(a.name, b.name));
+  if (intended.some((p, i) => p !== after[i])) {
+    const w = Math.max(3, String(intended.length).length);
+    intended.forEach((p, i) => { p.name = `${String(i + 1).padStart(w, '0')}.${extOf(p.name).toLowerCase()}`; });
+    changes.push({ level: 'warn', text: 'Renaming would have changed the page order, so all pages were renumbered (001, 002, …) in the original order' });
+  }
+  for (const k of keep) if (k.page && k.name !== k.origName)
+    changes.push({ level: 'ok', text: `Renamed "${k.origName}" → "${k.name}"` });
+
+  setProgress(1, 'Creating the CBZ…'); await nextFrame();
+  const zipObj = {};
+  const mtime = new Date();
+  const ordered = [...intended.map(p => keep.find(k => k === p)), ...keep.filter(k => !k.page)];
+  for (const k of ordered) zipObj[k.name] = [k.data, { level: k.page ? 0 : 6, mtime }];
+  const zipped = zipSync(zipObj);
+  setProgress(0, null);
+  const base = r.file.name.replace(/\.[^.]+$/, '');
+  if (r.container !== 'zip') changes.unshift({ level: 'ok', text: `Converted the ${r.container.startsWith('rar') ? 'RAR' : r.container.toUpperCase()} archive to a CBZ (ZIP)` });
+  else if (extOf(r.file.name).toLowerCase() !== 'cbz') changes.unshift({ level: 'ok', text: `Changed the file extension from ".${extOf(r.file.name)}" to ".cbz"` });
+  return { blob: new Blob([zipped], { type: 'application/vnd.comicbook+zip' }), name: base + '.cbz', changes, pageCount: pages.length };
+}
+
+async function handleFile(file) {
+  if (state.busy || !file) return;
+  state.busy = true;
+  revokeAll();
+  state.analysis = null;
+  $('result').classList.add('hidden');
+  try {
+    const r = await analyzeFile(file);
+    state.analysis = r;
+    render(r);
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    setProgress(0, null);
+    state.analysis = null;
+    $('result').classList.remove('hidden');
+    $('verdict').className = 'verdict error';
+    $('verdict').replaceChildren(el('span', { class: 'icon', text: '❌' }), el('div', {}, el('div', { class: 'title', text: 'Check failed' }), el('div', { text: String(e && e.message || e) })));
+    $('facts').replaceChildren(); $('archiveIssues').replaceChildren(); $('pages').replaceChildren();
+    $('repairCard').classList.add('hidden');
+  } finally { state.busy = false; }
+}
+
+$('repairBtn').addEventListener('click', async () => {
+  if (state.busy || !state.analysis) return;
+  state.busy = true; $('repairBtn').disabled = true;
+  try {
+    const res = await repair(state.analysis, {
+      junk: $('optJunk').checked, reencode: $('optReencode').checked,
+      convert: $('optConvert').checked, removeBroken: $('optRemoveBroken').checked,
+    });
+    state.repaired = res;
+    const url = URL.createObjectURL(res.blob);
+    state.objectUrls.push(url);
+    const a = $('downloadLink');
+    a.href = url; a.download = res.name;
+    a.textContent = `⬇ Download ${res.name} (${fmtBytes(res.blob.size)})`;
+    a.classList.remove('hidden');
+    $('recheckBtn').classList.remove('hidden');
+    $('repairResult').classList.remove('hidden');
+    const errs = res.changes.filter(c => c.level === 'error').length;
+    $('repairSummary').replaceChildren(el('p', { style: 'margin:0' },
+      el('strong', { text: `${res.changes.length} change(s), ${res.pageCount} page(s) in the new file. ` }),
+      errs ? el('span', { class: 'lvl-error', text: `${errs} problem(s) could not be fixed. ` }) : null,
+      el('span', { class: 'muted', text: 'Use "Check the repaired file" to verify the result before replacing the original in your library.' })));
+    $('changes').replaceChildren(...(res.changes.length ? res.changes : [{ level: 'ok', text: 'Nothing needed changing; the file was repacked as a clean CBZ.' }])
+      .map(c => el('li', { class: 'lvl-' + c.level, text: `${icon(c.level)} ${c.text}` })));
+  } catch (e) {
+    setProgress(0, null);
+    $('repairResult').classList.remove('hidden');
+    $('repairSummary').replaceChildren(el('p', { class: 'lvl-error', text: '❌ Repair failed: ' + String(e && e.message || e) }));
+    $('changes').replaceChildren();
+    $('repairBtn').disabled = false;
+  } finally { state.busy = false; }
+});
+
+$('recheckBtn').addEventListener('click', () => {
+  if (!state.repaired) return;
+  const f = new File([state.repaired.blob], state.repaired.name, { type: 'application/vnd.comicbook+zip' });
+  handleFile(f);
+});
+
+for (const b of document.querySelectorAll('[data-filter]'))
+  b.addEventListener('click', () => { state.filter = b.dataset.filter; applyFilter(); });
+
+const drop = $('drop'), input = $('fileInput');
+drop.addEventListener('click', () => input.click());
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+input.addEventListener('change', () => { if (input.files[0]) handleFile(input.files[0]); input.value = ''; });
+for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); });
+drop.addEventListener('drop', (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) handleFile(f); });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && !drop.contains(e.target)) handleFile(f); });
+
+const themes = ['auto', 'light', 'dark'];
+function applyTheme(t) {
+  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = t;
+  $('themeLabel').textContent = t[0].toUpperCase() + t.slice(1);
+}
+let theme = 'auto';
+try { theme = localStorage.getItem('comiccheck-theme') || 'auto'; } catch {}
+if (!themes.includes(theme)) theme = 'auto';
+applyTheme(theme);
+$('themeBtn').addEventListener('click', () => {
+  theme = themes[(themes.indexOf(theme) + 1) % themes.length];
+  applyTheme(theme);
+  try { localStorage.setItem('comiccheck-theme', theme); } catch {}
+});
+
+</script>
+</body>
+</html>
