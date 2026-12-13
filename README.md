@@ -25,13 +25,13 @@ Creates a new `.cbz` (the original stays unchanged):
 - lower-case extensions that match the real image format
 - removes unnecessary files
 - re-saves JPEGs whose header Emby can't read
-- optionally converts TIFF, HEIC, JPEG XL and BMP to PNG/JPG (if your browser can display them)
+- optionally converts TIFF, JPEG XL and BMP to PNG/JPG in every browser (HEIC only if your browser can display it)
 - CBR is always saved as CBZ
 - page order is kept; damaged images are only reported
 
 ## Libraries
 
-[fflate](https://github.com/101arrowz/fflate) (ZIP) and [node-unrar-js](https://github.com/YuJianrong/node-unrar.js) (RAR), loaded from jsDelivr.
+[fflate](https://github.com/101arrowz/fflate) (ZIP), [node-unrar-js](https://github.com/YuJianrong/node-unrar.js) (RAR), [UTIF.js](https://github.com/photopea/UTIF.js) (TIFF) and [jSquash](https://github.com/jamsinclair/jSquash) (JPEG XL), loaded from jsDelivr only when needed.
 
 ## Licence
 

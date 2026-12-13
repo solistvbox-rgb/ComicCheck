@@ -125,9 +125,11 @@
     <span aria-hidden="true" style="font-size:1.4rem">🔒</span>
     <div>
       <strong>Your file never leaves your device.</strong>
-      Everything is checked and repaired locally in your browser. Nothing is uploaded; the page only downloads its two open-source helper libraries
+      Everything is checked and repaired locally in your browser. Nothing is uploaded; the page only downloads open-source helper libraries
       (<a href="https://github.com/101arrowz/fflate" rel="noopener noreferrer" target="_blank">fflate</a> for ZIP and, only for RAR files,
-      <a href="https://github.com/YuJianrong/node-unrar.js" rel="noopener noreferrer" target="_blank">node-unrar-js</a>) from the jsDelivr CDN.
+      <a href="https://github.com/YuJianrong/node-unrar.js" rel="noopener noreferrer" target="_blank">node-unrar-js</a>, and only for TIFF / JPEG XL images
+      <a href="https://github.com/photopea/UTIF.js" rel="noopener noreferrer" target="_blank">UTIF.js</a> /
+      <a href="https://github.com/jamsinclair/jSquash" rel="noopener noreferrer" target="_blank">jSquash</a>) from the jsDelivr CDN.
     </div>
   </section>
 
@@ -159,7 +161,7 @@
         <label><input type="checkbox" id="optRename" checked disabled> <span>Use lower-case extensions that match the real image format (e.g. <code>003.PNG</code> → <code>003.png</code>, JPEG named <code>.png</code> → <code>.jpg</code>)</span></label>
         <label><input type="checkbox" id="optJunk" checked> <span>Remove unnecessary files (<code>Thumbs.db</code>, <code>desktop.ini</code>, <code>.DS_Store</code>, <code>__MACOSX/</code>, <code>._*</code>)</span></label>
         <label><input type="checkbox" id="optReencode" checked> <span>Re-save JPEGs whose size header Emby's reader can't read (they crash the reader) as standard JPEGs</span></label>
-        <label><input type="checkbox" id="optConvert" checked> <span>Convert formats with poor support (TIFF, HEIC, JPEG XL, BMP) to PNG or JPG – only possible if your browser can display them</span></label>
+        <label><input type="checkbox" id="optConvert" checked> <span>Convert formats with poor support (TIFF, JPEG XL, BMP, HEIC) to PNG or JPG – HEIC only if your browser can display it</span></label>
         <label><input type="checkbox" id="optRemoveBroken"> <span>Remove pages that are not readable images at all (otherwise they stay in the file and are reported)</span></label>
       </div>
       <div class="actions">
@@ -202,7 +204,7 @@
 </main>
 
 <script type="module">
-import { unzip, zipSync, strFromU8 } from 'fflate';
+import { unzip, zipSync, strFromU8, unzlibSync, inflateSync } from 'fflate';
 
 const MAX_FILE = 1024 * 1024 * 1024;
 const MAX_ENTRY = 512 * 1024 * 1024;
@@ -212,6 +214,11 @@ const MAX_PIXELS = 200e6;
 const UNRAR_JS = 'https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/esm/index.esm.js/+esm';
 const UNRAR_WASM = 'https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/esm/js/unrar.wasm';
 const UNRAR_WASM_SHA256 = 'c7d79f869196e3c79c053ba74a8f629116de8293a94f60cc851bbcd7977d0c2b';
+const UTIF_JS = 'https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js';
+const UTIF_JS_SHA256 = 'e3e76115f49571e39624c3316a76b3c4c5b2c5ca518dfec4b66a9f7af8c6d059';
+const JXL_JS = 'https://cdn.jsdelivr.net/npm/@jsquash/jxl@1.3.0/decode.js';
+const JXL_WASM = 'https://cdn.jsdelivr.net/npm/@jsquash/jxl@1.3.0/codec/dec/jxl_dec.wasm';
+const JXL_WASM_SHA256 = '165bde0f48f3bdc39c7806365db5bb3b777df67fefff48050841fb4430062433';
 
 const EMBY_EXTS = ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.jxl', '.avif'];
 const FORMATS = {
@@ -231,6 +238,7 @@ const EXT_TO_FORMAT = {
   avif: 'avif', jxl: 'jxl', svg: 'svg', tif: 'tiff', tiff: 'tiff', heic: 'heic', heif: 'heic',
 };
 const CONVERTIBLE = new Set(['tiff', 'heic', 'jxl', 'bmp']);
+const LIB_DECODED = new Set(['tiff', 'jxl']);
 const LOSSLESS = new Set(['tiff', 'bmp', 'png', 'gif']);
 const CRASH_MSG = "Cannot read properties of null (reading 'width')";
 
@@ -447,7 +455,81 @@ async function readRar(bytes) {
   return { entries, skipped };
 }
 
-async function decodeImage(data, fmt) {
+async function fetchVerified(url, sha256) {
+  const res = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+  if (!res.ok) throw new Error('could not load ' + url + ' (' + res.status + ')');
+  const buf = await res.arrayBuffer();
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).map(x => x.toString(16).padStart(2, '0')).join('');
+  if (hash !== sha256) throw new Error('a helper library failed its integrity check');
+  return buf;
+}
+
+let utifPromise = null;
+function loadUtif() {
+  if (!utifPromise) utifPromise = (async () => {
+    const code = await fetchVerified(UTIF_JS, UTIF_JS_SHA256);
+    self.pako = { inflate: (d) => { try { return unzlibSync(d); } catch { return inflateSync(d); } } };
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    try {
+      await new Promise((res, rej) => {
+        const sc = document.createElement('script');
+        sc.src = url; sc.onload = res; sc.onerror = () => rej(new Error('could not start the TIFF decoder'));
+        document.head.append(sc);
+      });
+    } finally { URL.revokeObjectURL(url); }
+    if (!self.UTIF) throw new Error('could not start the TIFF decoder');
+    return self.UTIF;
+  })().catch(e => { utifPromise = null; throw e; });
+  return utifPromise;
+}
+
+let jxlPromise = null;
+function loadJxl() {
+  if (!jxlPromise) jxlPromise = (async () => {
+    const [mod, wasm] = await Promise.all([import(JXL_JS), fetchVerified(JXL_WASM, JXL_WASM_SHA256)]);
+    await mod.init(await WebAssembly.compile(wasm));
+    return mod.default;
+  })().catch(e => { jxlPromise = null; throw e; });
+  return jxlPromise;
+}
+
+class LibraryError extends Error {}
+
+async function decodeWithLibrary(data, fmt) {
+  let lib;
+  try { lib = fmt === 'tiff' ? await loadUtif() : await loadJxl(); }
+  catch (e) { throw new LibraryError(String(e && e.message || e)); }
+  let imageData;
+  if (fmt === 'tiff') {
+    const buf = data.slice().buffer;
+    const ifds = lib.decode(buf);
+    const ifd = ifds.find(i => i.t256 && i.t257);
+    if (!ifd) throw new Error('no image found in the TIFF file');
+    const w = ifd.t256[0], h = ifd.t257[0];
+    if (w * h > MAX_PIXELS) throw new Error('image too large');
+    const offs = ifd.t273 || ifd.t324 || [], counts = ifd.t279 || ifd.t325 || [];
+    if (offs.some((o, i) => o + (counts[i] || 0) > data.length)) throw new Error('the TIFF file is incomplete');
+    lib.decodeImage(buf, ifd, ifds);
+    const rgba = lib.toRGBA8(ifd);
+    if (!w || !h || rgba.length < w * h * 4) throw new Error('the TIFF image could not be decoded');
+    imageData = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, w * h * 4), w, h);
+  } else {
+    imageData = await lib(data.slice().buffer);
+  }
+  return createImageBitmap(imageData);
+}
+
+async function decodeImage(data, fmt, info = {}) {
+  try {
+    return await decodeNative(data, fmt);
+  } catch (e) {
+    if (!LIB_DECODED.has(fmt)) throw e;
+    info.viaLibrary = true;
+    return decodeWithLibrary(data, fmt);
+  }
+}
+
+async function decodeNative(data, fmt) {
   if (fmt === 'svg') {
     const url = URL.createObjectURL(new Blob([data], { type: 'image/svg+xml' }));
     try {
@@ -566,25 +648,30 @@ async function analyzeEntry(entry) {
 
   if (data.length > 0 && !(a.dims && a.dims.width * a.dims.height > MAX_PIXELS)) {
     let bmp = null;
+    const info = {};
     try {
-      bmp = await decodeImage(data, realFormat);
+      bmp = await decodeImage(data, realFormat, info);
       a.decodable = true;
+      a.viaLibrary = !!info.viaLibrary;
       a.dims = { width: bmp.width, height: bmp.height };
       a.thumb = makeThumb(bmp);
     } catch (e) {
       a.decodeError = String(e && e.message || e);
+      a.libraryMissing = e instanceof LibraryError;
     } finally { if (bmp && bmp.close) bmp.close(); }
   } else if (a.dims) {
     I('warn', `Very large image (${a.dims.width} × ${a.dims.height}); not decoded to protect your browser's memory.`);
   }
 
   if (realFormat && !a.decodable && data.length > 0 && !(a.dims && a.dims.width * a.dims.height > MAX_PIXELS)) {
-    if (['jxl', 'tiff', 'heic', 'avif'].includes(realFormat))
+    if (a.libraryMissing)
+      I('warn', `The ${FORMATS[realFormat].label} decoder could not be loaded (${a.decodeError}), so this image could not be checked. Are you offline?`);
+    else if (['heic', 'avif'].includes(realFormat))
       I('warn', `Your browser can't display ${FORMATS[realFormat].label} images, so Emby's web reader can't show this page in this browser either. Converting needs a browser that can display it (e.g. Safari).`);
     else
       I('error', `The image is damaged: your browser can't decode it, so Emby's reader can't show this page.`);
   } else if (a.decodable && realFormat === 'jxl') {
-    I('warn', 'JPEG XL is only displayed by a few browsers (e.g. Safari). In Chrome, Edge or Firefox this page stays blank.');
+    I('warn', 'JPEG XL is not displayed by all browsers yet. Where it isn\'t supported, Emby\'s reader shows a blank page. Repair can convert it.');
   } else if (a.decodable && (realFormat === 'tiff' || realFormat === 'heic')) {
     I('warn', `${FORMATS[realFormat].label} is not supported by Emby's reader. Repair can convert it.`);
   }
@@ -805,7 +892,9 @@ async function repair(r, opts) {
           changes.push({ level: 'ok', text: `Converted "${it.name}" from ${FORMATS[fmt].label} to ${FORMATS[target].label}` });
           fmt = target;
         } catch (e) { changes.push({ level: 'error', text: `Could not convert "${it.name}": ${e.message}` }); }
-      } else changes.push({ level: 'warn', text: `Could not convert "${it.name}" (${FORMATS[fmt].label}): your browser can't display this format` });
+      } else changes.push({ level: 'warn', text: it.libraryMissing || !LIB_DECODED.has(fmt)
+        ? `Could not convert "${it.name}" (${FORMATS[fmt].label}): ${it.libraryMissing ? 'the decoder could not be loaded' : "your browser can't display this format"}`
+        : `Could not convert "${it.name}": the image is damaged` });
     }
     if (fmt === 'jpeg' && opts.reencode && !embyJpg(data)) {
       if (it.decodable) {
@@ -817,7 +906,7 @@ async function repair(r, opts) {
     }
     let newName = replaceExt(it.name, FORMATS[fmt].ext);
     if (fmt === 'jpeg' && it.extLower === 'jpeg') newName = replaceExt(it.name, 'jpeg');
-    if (!it.decodable && !['jxl', 'tiff', 'heic', 'avif'].includes(fmt))
+    if (!it.decodable && !it.libraryMissing && !['heic', 'avif'].includes(fmt))
       changes.push({ level: 'error', text: `"${it.name}" is damaged – reported only, not repaired` });
     keep.push({ name: newName, data, page: true, origName: it.name });
   }
