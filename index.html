@@ -94,6 +94,8 @@
   .page ul { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: .9rem; }
   .page ul li { margin: 2px 0; }
   .opts label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
+  .opts .sub-opt { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 0 0 6px 30px; }
+  .opts select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-height: 36px; max-width: 100%; }
   .opts input[type="checkbox"] { width: 20px; height: 20px; margin-top: 2px; flex: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; align-items: center; }
   ul.changes { margin: 8px 0 0; padding-left: 20px; max-height: 320px; overflow: auto; font-size: .9rem; }
@@ -162,6 +164,14 @@
         <label><input type="checkbox" id="optJunk" checked> <span>Remove unnecessary files (<code>Thumbs.db</code>, <code>desktop.ini</code>, <code>.DS_Store</code>, <code>__MACOSX/</code>, <code>._*</code>)</span></label>
         <label><input type="checkbox" id="optReencode" checked> <span>Re-save JPEGs whose size header Emby's reader can't read (they crash the reader) as standard JPEGs</span></label>
         <label><input type="checkbox" id="optConvert" checked> <span>Convert formats with poor support (TIFF, JPEG XL, BMP, HEIC) to PNG or JPG – HEIC only if your browser can display it</span></label>
+        <div class="sub-opt">
+          <label for="optTarget" style="padding:0">Convert to:</label>
+          <select id="optTarget">
+            <option value="auto" selected>Auto – PNG for TIFF/BMP, JPG for JPEG XL/HEIC</option>
+            <option value="jpeg">Always JPG – smaller files</option>
+            <option value="png">Always PNG – best quality, larger files</option>
+          </select>
+        </div>
         <label><input type="checkbox" id="optRemoveBroken"> <span>Remove pages that are not readable images at all (otherwise they stay in the file and are reported)</span></label>
       </div>
       <div class="actions">
@@ -886,7 +896,7 @@ async function repair(r, opts) {
     let fmt = it.realFormat;
     if (opts.convert && CONVERTIBLE.has(fmt)) {
       if (it.decodable) {
-        const target = LOSSLESS.has(fmt) ? 'png' : 'jpeg';
+        const target = opts.target === 'auto' ? (LOSSLESS.has(fmt) ? 'png' : 'jpeg') : opts.target;
         try {
           data = await canvasEncode(data, fmt, target);
           changes.push({ level: 'ok', text: `Converted "${it.name}" from ${FORMATS[fmt].label} to ${FORMATS[target].label}` });
@@ -973,7 +983,7 @@ $('repairBtn').addEventListener('click', async () => {
   try {
     const res = await repair(state.analysis, {
       junk: $('optJunk').checked, reencode: $('optReencode').checked,
-      convert: $('optConvert').checked, removeBroken: $('optRemoveBroken').checked,
+      convert: $('optConvert').checked, target: $('optTarget').value, removeBroken: $('optRemoveBroken').checked,
     });
     state.repaired = res;
     const url = URL.createObjectURL(res.blob);
@@ -999,6 +1009,8 @@ $('repairBtn').addEventListener('click', async () => {
     $('repairBtn').disabled = false;
   } finally { state.busy = false; }
 });
+
+$('optConvert').addEventListener('change', () => { $('optTarget').disabled = !$('optConvert').checked; });
 
 $('recheckBtn').addEventListener('click', () => {
   if (!state.repaired) return;

@@ -25,7 +25,7 @@ Creates a new `.cbz` (the original stays unchanged):
 - lower-case extensions that match the real image format
 - removes unnecessary files
 - re-saves JPEGs whose header Emby can't read
-- optionally converts TIFF, JPEG XL and BMP to PNG/JPG in every browser (HEIC only if your browser can display it)
+- optionally converts TIFF, JPEG XL and BMP in every browser (HEIC only if your browser can display it) – to PNG for TIFF/BMP and JPG for JPEG XL/HEIC, or always to JPG or always to PNG
 - CBR is always saved as CBZ
 - page order is kept; damaged images are only reported
 
